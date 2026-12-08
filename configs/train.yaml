@@ -1,0 +1,53 @@
+# Root config for self-supervised pretraining.
+#
+# Composed by Hydra; the order of `defaults` determines override precedence.
+# Everything below is a sane default -- the actual recipe lives in
+# `configs/experiment/cs_jepa.yaml`, which is selected with:
+#
+#     python train.py experiment=cs_jepa
+
+# @package _global_
+
+defaults:
+  - _self_
+  - data: sweeps
+  - model: cs_jepa
+  - callbacks: ssl
+  - logger: tensorboard
+  - trainer: default
+  - paths: default
+  - extras: default
+  - hydra: default
+
+  # The experiment config carries the published hyper-parameters.
+  - experiment: null
+
+  # Optional machine-specific overrides (data roots, checkpoint paths, ...).
+  # Excluded from version control; safe to leave absent.
+  - optional local: default
+
+# Determines the output directory name.
+task_name: "cs_jepa_pretrain"
+
+# Free-form tags recorded with the run (also forwarded to W&B).
+tags: ["dev"]
+
+# Set False to compose + print the config without launching training.
+train: True
+
+# Provide a checkpoint path to resume a run (restores weights, optimiser state
+# and the cross-sweep prototype bank).
+ckpt_path: null
+
+# Seed for python / numpy / torch RNGs.
+seed: 12345
+
+# ---------------------------------------------------------------------------
+# Global switches referenced from the model and data configs
+# ---------------------------------------------------------------------------
+
+# Number of self-supervised epochs.
+ssl_epochs: 50
+
+# Master on/off switch for the cross-sweep objective (see experiment/cs_jepa.yaml).
+cross_sweep: true

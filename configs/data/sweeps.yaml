@@ -1,0 +1,45 @@
+# Blind-sweep pretraining data.
+#
+# One row of each CSV = one clip of one sweep. Required columns:
+#
+#   file_path    path to the clip (.npy, or .pth holding {"data": ...}), a
+#                [T, H, W] grayscale array
+#   patient_id   the patient whose sweeps are grouped into a prototype
+#   sweep_id     which sweep of that patient the clip belongs to
+#
+# The ultrasound cone mask of each patient is read from
+# `${data.cone_mask_dir}/{patient_id}.pt` as an [img_size, img_size] tensor
+# (1 = inside the cone). A missing mask falls back to all-ones, which disables
+# cone-awareness for that patient.
+
+_target_: cs_jepa.data.datamodule.SweepDataModule
+
+# ---- CSVs -----------------------------------------------------------------
+train_csv: ${paths.data_dir}/pretrain_train.csv
+val_csv: ${paths.data_dir}/pretrain_val.csv
+
+# ---- Cone masks -----------------------------------------------------------
+cone_mask_dir: ${paths.data_dir}/cone_masks
+
+# ---- Clip geometry --------------------------------------------------------
+num_frames: 32     # frames per clip
+img_size: 224      # spatial resolution
+patch_size: 16     # spatial patch size  -> 14 x 14 grid
+tubelet_size: 4    # temporal patch size -> 8 temporal tokens (1568 tokens total)
+
+# ---- Sampling -------------------------------------------------------------
+# Keep at most this many clips per (patient, sweep); null keeps all. The pick
+# is a fixed seeded subset, so it is stable across epochs.
+clips_per_sweep: null
+subsample_seed: 12345
+
+# ---- Cross-sweep metadata -------------------------------------------------
+# Driven by the global `cross_sweep` switch. When true, every sample carries
+# {patient_id, sweep_id, clip_uid} so the model can build patient prototypes.
+cross_sweep_prediction: ${oc.select:cross_sweep,false}
+
+# ---- Dataloading ----------------------------------------------------------
+batch_size: 16
+num_workers: 8
+# Must stay false alongside persistent_workers (pytorch/pytorch#91252).
+pin_memory: false

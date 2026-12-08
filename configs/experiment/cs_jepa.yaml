@@ -1,0 +1,111 @@
+# @package _global_
+#
+# CS-JEPA: Cross-Sweep Latent Predictive Self-Supervision for Blind Sweep
+# Obstetric Ultrasound.
+#
+#   python train.py experiment=cs_jepa
+#
+# The pretraining recipe of the paper (Implementation Details -> Self-supervised
+# pretraining). Two objectives are optimised jointly:
+#
+#   L = L_jepa  +  lambda_tok * L_var^tok  +  lambda_v * L_var^z  +  lambda_a * L_align
+#
+#   L_jepa      within-sweep masked latent prediction (V-JEPA)
+#   L_var^tok   VICReg variance floor on the predicted tokens   (`model.reg_coeff`)
+#   L_var^z     VICReg variance floor on the pooled projections (`model.cross_sweep_lambda_var`)
+#   L_align     cross-sweep patient-prototype prediction        (`model.cross_sweep_lambda_align`)
+#
+# Setting `cross_sweep: false` reduces this run to the plain V-JEPA baseline.
+
+defaults:
+  - override /data: sweeps
+  - override /model: cs_jepa
+  - override /trainer: default
+  - override /callbacks: ssl
+  - override /logger: tensorboard
+
+tags: ["cs_jepa", "vjepa", "cross_sweep", "pretraining"]
+
+seed: 12345
+
+# Total self-supervised epochs.
+ssl_epochs: 50
+
+# ---------------------------------------------------------------------------
+# Master switch for the cross-sweep objective.
+#
+# true  -> CS-JEPA. The dataloader emits per-sample (patient_id, sweep_id, clip_uid)
+#          metadata, and the model builds the attentive pooler / projector /
+#          predictor heads plus the leave-one-sweep-out prototype bank.
+# false -> plain V-JEPA. No extra parameters are constructed and no metadata is
+#          emitted, so the run is byte-for-byte the within-sweep baseline.
+#
+# Both `model.cross_sweep_prediction` and `data.cross_sweep_prediction` read
+# this single key, so they can never drift out of sync.
+# ---------------------------------------------------------------------------
+cross_sweep: true
+
+trainer:
+  min_epochs: 20
+  max_epochs: ${ssl_epochs}
+  # Effective batch size 128 = data.batch_size (16) x accumulate_grad_batches (8).
+  accumulate_grad_batches: 8
+  gradient_clip_val: 3.0
+  # SSL-only run: the dataset composition never changes, so rebuilding the
+  # (persistent) workers every epoch would only cost start-up time.
+  reload_dataloaders_every_n_epochs: 0
+
+model:
+  # ---- Backbone ---------------------------------------------------------
+  # Continual pretraining from the public V-JEPA 2.1 ViT-B distilled checkpoint;
+  # we never train from scratch.
+  model_variant: "vjepa2_1_vit_base_384"
+  pretrained_ssl_ckpt: ${paths.weights_dir}/vjepa2_1_vitb_dist_vitG_384.pt
+  vjepa_repo_path: ${paths.vjepa_repo}
+
+  # ---- Optimisation -----------------------------------------------------
+  ssl_lr: 5.0e-5               # conservative: continual pretraining from a strong init
+  weight_decay: 0.04           # cosine-scheduled 0.04 -> 0.4 over training
+  final_weight_decay: 0.4
+  warmup_epochs: 12            # linear LR warm-up, then cosine anneal to min_lr
+  min_lr: 1.0e-06
+  predictor_warmup_epochs: 1   # encoder LR held at 0 for epoch 0 so the fresh
+                               # predictor / cross-sweep heads warm up first
+
+  # ---- EMA target encoder ----------------------------------------------
+  ema_start: 0.996             # cosine schedule 0.996 -> 1.0 over training
+  ema_end: 1.0
+
+  # ---- Cone-aware masking ----------------------------------------------
+  # The 8 temporal tokens (32 frames / tubelet 4) are split into 4 segments of
+  # 2 tokens (= 8 frames). Each segment masks one big + one small axis-aligned
+  # block sampled *inside the ultrasound cone*; blocks are resampled per segment
+  # so the mask varies over time. Context = every other in-cone token.
+  cone_num_temporal_segments: 4
+  cone_big_scale: [0.20, 0.30]     # big block area as a fraction of the 14x14 grid
+  cone_small_scale: [0.06, 0.10]   # small block area as a fraction of the grid
+  cone_aspect_ratio: [0.75, 1.5]   # block aspect-ratio range
+  cone_tau_frac: 0.3               # min in-cone fraction for a block to be accepted
+  cone_min_context_frac: 0.25      # floor on context size as a fraction of in-cone tokens
+
+  # ---- Predictor --------------------------------------------------------
+  predictor_depth: 12          # official V-JEPA ViT-B predictor depth
+  predictor_embed_dim: null    # null -> feature_dim // 2 = 384
+
+  # ---- Loss weights -----------------------------------------------------
+  reg_coeff: 0.1               # lambda_tok: variance floor on the predicted tokens
+  cross_sweep_lambda_var: 1.0  # lambda_v:   variance floor on the online projections
+  # lambda_a: chosen by the gradient-share criterion, so that the cross-sweep
+  # objective carries 20-30% of the gradient at the shared fork (logged as
+  # train/cs_align_grad_share).
+  cross_sweep_lambda_align: 0.0075
+  # L_align stays off until the prototype bank is full and its entries mature.
+  cross_sweep_align_start_epoch: 5
+  # Log ||dL_jepa/dz_ctx|| vs ||d(lambda_a L_align)/dz_ctx|| at the shared fork.
+  cross_sweep_log_grad_share: true
+
+data:
+  batch_size: 16               # x8 gradient accumulation -> effective 128
+  num_frames: 32
+  # Three 32-frame clips per sweep video, as in the paper.
+  clips_per_sweep: 3

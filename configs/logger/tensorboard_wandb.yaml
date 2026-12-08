@@ -1,0 +1,23 @@
+# TensorBoard + Weights & Biases. Every self.log(...) call reaches both.
+#
+#   python train.py experiment=cs_jepa logger=tensorboard_wandb
+#
+# Run W&B without a login by exporting WANDB_MODE=offline (or setting
+# `logger.wandb.offline=true`).
+
+tensorboard:
+  _target_: pytorch_lightning.loggers.TensorBoardLogger
+  save_dir: ${paths.output_dir}/tensorboard/
+  name: null
+  log_graph: False
+  default_hp_metric: True
+  prefix: ""
+
+wandb:
+  _target_: pytorch_lightning.loggers.WandbLogger
+  save_dir: ${paths.output_dir}
+  project: "cs-jepa"
+  name: "${task_name}_${now:%Y%m%d-%H%M%S}"
+  tags: ${tags}
+  offline: False
+  log_model: False

@@ -1,0 +1,9 @@
+# Silence python warnings.
+ignore_warnings: False
+
+# Prompt for run tags when none are provided.
+enforce_tags: True
+
+# Pretty-print the fully resolved config tree at start-up (also written to
+# ${paths.output_dir}/config_tree.log, which is the record of what was run).
+print_config: True
