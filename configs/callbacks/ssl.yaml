@@ -1,0 +1,33 @@
+# Callbacks for the self-supervised run. All of them key on `val/ssl_loss`
+# (there is no labelled validation metric during pretraining).
+
+model_checkpoint:
+  _target_: pytorch_lightning.callbacks.ModelCheckpoint
+  dirpath: ${paths.output_dir}/checkpoints
+  filename: "epoch-{epoch:02d}-step-{step:04d}-val_loss-{val/ssl_loss:.4f}"
+  auto_insert_metric_name: False
+  save_top_k: 2
+  monitor: "val/ssl_loss"
+  mode: "min"
+  save_last: True
+
+# Unconditional snapshots every 5 epochs, kept for the downstream evaluations
+# (which read the EMA target encoder out of a specific epoch's checkpoint).
+model_checkpoint_periodic:
+  _target_: pytorch_lightning.callbacks.ModelCheckpoint
+  dirpath: ${paths.output_dir}/checkpoints
+  filename: "periodic-epoch-{epoch:02d}"
+  every_n_epochs: 5
+  save_top_k: -1
+
+# Effectively disabled (patience > max_epochs): the SSL loss is a proxy, not a
+# model-selection criterion, so we always train the full schedule.
+early_stopping:
+  _target_: pytorch_lightning.callbacks.EarlyStopping
+  monitor: "val/ssl_loss"
+  patience: 100
+  mode: "min"
+
+lr_monitor:
+  _target_: pytorch_lightning.callbacks.LearningRateMonitor
+  logging_interval: "epoch"

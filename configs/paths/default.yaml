@@ -1,0 +1,26 @@
+# All filesystem locations in one place. Override any of these on the command
+# line, or create `configs/local/default.yaml` with your machine's values.
+#
+#   python train.py experiment=cs_jepa paths.data_dir=/path/to/data
+
+# Project root. `rootutils` exports PROJECT_ROOT from the `.project-root`
+# marker file before Hydra composes the config, so this always resolves.
+root_dir: ${oc.env:PROJECT_ROOT}
+
+# Root for the pretraining CSVs and cone masks.
+data_dir: ${paths.root_dir}/data
+
+# Directory holding the public V-JEPA 2.1 initialisation checkpoint
+# (`vjepa2_1_vitb_dist_vitG_384.pt`, see README "Pretrained weights").
+weights_dir: ${paths.root_dir}/weights
+
+# Local clone of the official V-JEPA 2 repository. Only the ViT definition in
+# `app/vjepa_2_1/models/vision_transformer.py` is imported from it.
+vjepa_repo: ${paths.root_dir}/third_party/vjepa2
+
+# Hydra run directory (logs) and the run's artefact directory (checkpoints,
+# tensorboard, resolved config), both stamped with the launch time.
+log_dir: ${paths.root_dir}/logs/${task_name}/${now:%Y-%m-%d}_${now:%H-%M-%S}
+output_dir: ${paths.root_dir}/outputs/${task_name}/${now:%Y-%m-%d}_${now:%H-%M-%S}
+
+work_dir: ${hydra:runtime.cwd}
